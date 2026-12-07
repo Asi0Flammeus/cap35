@@ -1,0 +1,15 @@
+{
+  "name": "cap35",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cap 35 : entraînement au code de la route, avec comptes et statistiques.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "test": "bun test"
+  },
+  "engines": {
+    "bun": ">=1.4.5"
+  }
+}

@@ -1,0 +1,22 @@
+# Local run: `docker compose up --build`, then http://localhost:4455.
+# Production (awp) adds its own overlay: image, data path, memory cap, Caddy labels.
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:4455:4455"
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:4455}
+      ADMIN_USERS: ${ADMIN_USERS:-}
+      ANNOTATIONS_TOKEN: ${ANNOTATIONS_TOKEN:-}
+      DB_PATH: /data/cap35.db
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

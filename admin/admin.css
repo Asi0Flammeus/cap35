@@ -1,0 +1,35 @@
+/* Cap 35 : pages d'administration (servies seulement aux comptes de ADMIN_USERS). */
+.adm-body{background:var(--craie)}
+.adm{max-width:1180px;margin:0 auto;padding:calc(18px + var(--st)) 18px 48px;display:grid;gap:14px}
+.adm-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-bottom:12px;border-bottom:2px solid var(--ligne)}
+.adm-nav{display:flex;flex-wrap:wrap;gap:8px}
+.adm-nav a{font-weight:700;font-size:14.5px;border:2px solid var(--encre);background:var(--blanc);border-radius:22px;padding:7px 14px;color:var(--encre);text-decoration:none}
+.adm-nav a[aria-current=page]{background:var(--encre);color:#fff}
+.adm h2{margin-top:10px}
+.adm-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.adm-kpis div{background:var(--blanc);border:2px solid var(--ligne);border-radius:12px;padding:10px 12px;display:grid;gap:4px}
+.adm-kpis b{font-size:30px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.adm-kpis a{color:var(--bleu)}
+.adm-scroll{overflow-x:auto;background:var(--blanc);border:2px solid var(--ligne);border-radius:12px}
+.adm table{border-collapse:collapse;width:100%;font-size:14.5px}
+.adm th,.adm td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--ligne)}
+.adm th{font:800 13px/1.2 var(--titre);color:var(--gris);white-space:nowrap}
+.adm tr:last-child td{border-bottom:0}
+.adm td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.adm td a{color:var(--bleu);font-weight:600}
+.adm .ok{color:var(--vert);font-weight:700}
+.adm .ko{color:var(--rouge);font-weight:700}
+.adm code{font-size:12.5px;word-break:break-all}
+.spark{width:120px;height:32px}
+.adm-chart{width:100%;max-width:640px;height:auto;background:var(--blanc);border:2px solid var(--ligne);border-radius:12px}
+.adm-score{font:800 40px/1 var(--titre)}
+.adm-form{display:grid;gap:8px;max-width:520px;background:var(--blanc);border:2px solid var(--ligne);border-radius:12px;padding:14px}
+.adm-check{display:flex;gap:8px;align-items:center;font-weight:600}
+.adm-secret code{font-size:22px;background:var(--jaune-pale);border:2px solid var(--encre);border-radius:10px;padding:8px 12px;display:inline-block;user-select:all}
+.adm-notes{display:grid;gap:10px;padding:0;list-style:none}
+.adm-note{background:var(--blanc);border:2px solid var(--ligne);border-left:6px solid var(--jaune);border-radius:12px;padding:12px 14px;display:grid;gap:6px}
+.adm-note.done{border-left-color:var(--vert);opacity:.75}
+.adm-note header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+.adm-note-hint{color:var(--gris);font-size:14px}
+.adm-note-text{font-size:16px;white-space:pre-wrap}
+.adm-note form .btn{width:auto;display:inline-block;padding:7px 14px;font-size:14.5px}

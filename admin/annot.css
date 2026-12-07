@@ -1,0 +1,371 @@
+/* Styles du calque d'annotation, copiés du composant canonique (commit 5b0dda7). */
+  /* Global : les repères, les cartes et les boutons d'action sont créés en
+     JavaScript, hors de portée des styles scopés d'Astro. Tout est préfixé
+     proto-. Spécificité basse (une classe ou un id) : annotation-placement.css
+     passe devant avec #proto-chrome en préfixe. */
+  #proto-chrome {
+    --proto-ink: #1e2a36;
+    --proto-paper: #ffffff;
+    --proto-mist: #f2f4f6;
+    --proto-muted: #545e69;
+    --proto-line: #d5dae0;
+    --proto-mark: var(--accent, #2d6cdf);
+    --proto-danger: #a8261d;
+    --proto-left: auto;
+    --proto-right: 16px;
+    --proto-bottom: max(16px, env(safe-area-inset-bottom));
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2147483000;
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--proto-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  #proto-chrome > * {
+    pointer-events: auto;
+  }
+  #proto-chrome [hidden] {
+    display: none !important;
+  }
+
+  .proto-toolbar {
+    position: fixed;
+    left: var(--proto-left);
+    right: var(--proto-right);
+    bottom: var(--proto-bottom);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .proto-btn {
+    font: inherit;
+    font-weight: 600;
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 999px;
+    border: 1px solid var(--proto-ink);
+    background: var(--proto-paper);
+    color: var(--proto-ink);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    touch-action: manipulation;
+  }
+  .proto-btn:focus-visible,
+  .proto-pin:focus-visible,
+  #proto-anno-text:focus-visible {
+    outline: 3px solid var(--proto-mark);
+    outline-offset: 2px;
+  }
+  .proto-btn--main {
+    background: var(--proto-ink);
+    color: var(--proto-paper);
+    box-shadow: 0 6px 20px rgba(30, 42, 54, 0.28);
+  }
+  .proto-btn--quiet {
+    box-shadow: 0 6px 20px rgba(30, 42, 54, 0.18);
+  }
+  .proto-btn--plain {
+    border-color: transparent;
+    background: transparent;
+    padding: 0 10px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .proto-btn--danger {
+    color: var(--proto-danger);
+    border-color: var(--proto-danger);
+  }
+  .proto-btn--danger-solid {
+    background: var(--proto-danger);
+    border-color: var(--proto-danger);
+    color: #fff;
+  }
+  .proto-btn--primary {
+    background: var(--proto-ink);
+    color: var(--proto-paper);
+  }
+  .proto-btn:disabled {
+    opacity: 0.55;
+    cursor: progress;
+  }
+  .proto-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--proto-mark);
+    box-shadow: 0 0 0 2px var(--proto-paper);
+  }
+  .proto-count {
+    min-width: 24px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 12px;
+    background: var(--proto-ink);
+    color: var(--proto-paper);
+    font-size: 13px;
+    display: inline-grid;
+    place-items: center;
+  }
+
+  #proto-anno-hint {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    text-align: center;
+    background: var(--proto-ink);
+    color: var(--proto-paper);
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-weight: 600;
+    box-shadow: 0 6px 20px rgba(30, 42, 54, 0.28);
+    pointer-events: none;
+  }
+
+  /* Surlignage discret de la partie visée, posé sur le site lui-même. */
+  .proto-anno-hover {
+    outline: 2px dashed var(--accent, #2d6cdf) !important;
+    outline-offset: 3px !important;
+  }
+  .proto-anno-frozen {
+    outline: 3px solid var(--accent, #2d6cdf) !important;
+    outline-offset: 4px !important;
+    border-radius: 2px;
+  }
+  body.proto-anno-mode,
+  body.proto-anno-mode * {
+    cursor: crosshair !important;
+  }
+  body.proto-anno-mode #proto-chrome,
+  body.proto-anno-mode #proto-chrome * {
+    cursor: auto !important;
+  }
+  body.proto-anno-mode #proto-chrome button {
+    cursor: pointer !important;
+  }
+
+  /* Voile léger : la page reste lisible, la partie visée reste surlignée. */
+  #proto-scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(30, 42, 54, 0.12);
+  }
+
+  .proto-sheet {
+    position: fixed;
+    background: var(--proto-paper);
+    color: var(--proto-ink);
+    border: 1px solid var(--proto-line);
+    border-radius: 14px;
+    box-shadow: 0 18px 48px rgba(30, 42, 54, 0.26);
+    padding: 18px;
+    width: min(380px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .proto-title {
+    margin: 0 0 10px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .proto-about {
+    margin: 0 0 14px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--proto-mark);
+    background: var(--proto-mist);
+    border-radius: 0 8px 8px 0;
+  }
+  .proto-about-label {
+    display: block;
+    font-size: 13px;
+    color: var(--proto-muted);
+  }
+  .proto-about-text {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  .proto-label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  #proto-anno-text {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 104px;
+    resize: vertical;
+    border: 1px solid var(--proto-line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font: inherit;
+    font-size: 16px;
+    color: var(--proto-ink);
+    background: #fff;
+  }
+  .proto-comment {
+    margin: 0 0 6px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .proto-meta {
+    margin: 0;
+    font-size: 13px;
+    color: var(--proto-muted);
+  }
+  .proto-confirm {
+    margin: 14px 0 0;
+    font-weight: 600;
+  }
+  .proto-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  #proto-anno-list-panel {
+    left: var(--proto-left);
+    right: var(--proto-right);
+    bottom: calc(var(--proto-bottom) + 56px);
+    width: min(400px, calc(100vw - 24px));
+    max-height: min(70dvh, calc(100dvh - 96px));
+  }
+  .proto-list-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .proto-list-head .proto-title {
+    margin: 0;
+  }
+  #proto-anno-list-items {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .proto-card {
+    padding: 14px 0;
+    border-top: 1px solid var(--proto-line);
+    display: grid;
+    grid-template-columns: 28px 1fr;
+    gap: 4px 10px;
+  }
+  .proto-card:first-child {
+    border-top: 0;
+  }
+  .proto-card .proto-num {
+    grid-row: span 3;
+  }
+  .proto-card .proto-about-text {
+    font-size: 13px;
+    color: var(--proto-muted);
+  }
+  .proto-card .proto-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+    margin-top: 6px;
+  }
+  .proto-empty {
+    margin: 8px 0 0;
+    color: var(--proto-muted);
+  }
+
+  .proto-num,
+  .proto-pin {
+    width: 26px;
+    height: 26px;
+    border-radius: 50% 50% 50% 4px;
+    background: var(--proto-ink);
+    color: var(--proto-paper);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 0 2px var(--proto-paper), 0 0 0 4px var(--proto-mark);
+  }
+  #proto-pins {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+  }
+  .proto-pin {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    pointer-events: auto;
+    /* Zone de toucher de 44 px autour d'un repère de 26 px. */
+    background-clip: padding-box;
+  }
+  .proto-pin::after {
+    content: '';
+    position: absolute;
+    inset: -9px;
+  }
+
+  /* En haut, comme la consigne de sélection : ne masque jamais la liste ni les boutons. */
+  #proto-toast {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    text-align: center;
+    background: var(--proto-ink);
+    color: var(--proto-paper);
+    padding: 12px 18px;
+    border-radius: 12px;
+    font-weight: 600;
+    box-shadow: 0 6px 20px rgba(30, 42, 54, 0.28);
+  }
+  #proto-toast.is-error {
+    background: var(--proto-danger);
+  }
+
+  /* Téléphone : la fenêtre se cale en haut, le clavier ne la cache jamais ;
+     la liste monte du bas comme une feuille. */
+  @media (max-width: 639px) {
+    /* Empilés : les deux boutons ne débordent jamais sur un bouton d'appel voisin. */
+    .proto-toolbar {
+      flex-direction: column-reverse;
+      align-items: stretch;
+    }
+    #proto-anno-dialog {
+      left: 12px;
+      right: 12px;
+      top: 12px;
+      width: auto;
+    }
+    #proto-anno-list-panel {
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: auto;
+      max-height: 75dvh;
+      border-radius: 16px 16px 0 0;
+      padding-bottom: max(18px, env(safe-area-inset-bottom));
+    }
+  }
+
+/* Placement Cap 35 : en bas à gauche, au-dessus de la barre d'onglets. */
+body #proto-chrome {
+  --proto-left: max(12px, env(safe-area-inset-left));
+  --proto-right: auto;
+  --proto-bottom: calc(var(--tabs, 62px) + max(10px, env(safe-area-inset-bottom)) + 8px);
+}
