@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { createApp } from "./app";
+import { createApp, parseAdminUsers } from "./app";
 
 const port = Number(process.env.PORT ?? 4455);
 const root = join(import.meta.dir, "..");
@@ -9,12 +9,7 @@ const app = await createApp({
   publicDir: join(root, "public"),
   adminDir: join(root, "admin"),
   origin: process.env.PUBLIC_ORIGIN ?? `http://localhost:${port}`,
-  adminUsers: new Set(
-    (process.env.ADMIN_USERS ?? "")
-      .split(",")
-      .map((s) => s.normalize("NFC").trim().toLowerCase())
-      .filter(Boolean),
-  ),
+  adminUsers: parseAdminUsers(process.env.ADMIN_USERS),
   annotationsToken: process.env.ANNOTATIONS_TOKEN || undefined,
 });
 

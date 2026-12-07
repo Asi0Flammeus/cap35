@@ -7,7 +7,9 @@ CREATE TABLE IF NOT EXISTS users (
   username TEXT NOT NULL UNIQUE,
   pass_hash TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  last_seen_at INTEGER NOT NULL
+  last_seen_at INTEGER NOT NULL,
+  -- Set only by the CLI (src/cli.ts) or the one-time migration in openDb, never by signup.
+  is_admin INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -83,12 +85,30 @@ CREATE TABLE IF NOT EXISTS annotations (
 CREATE INDEX IF NOT EXISTS annotations_updated ON annotations(updated_at);
 `;
 
-export function openDb(path: string): Database {
+/**
+ * Opens (and creates or migrates) the database. `adminUsers` is used once, by
+ * the migration that adds users.is_admin to a database created before it: the
+ * accounts that were admins by name then (ADMIN_USERS) keep their rights.
+ */
+export function openDb(path: string, adminUsers: Iterable<string> = []): Database {
   const db = new Database(path, { create: true, strict: true });
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA busy_timeout = 3000");
   db.exec("PRAGMA synchronous = NORMAL");
   db.exec(SCHEMA);
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(users)").all();
+  if (!cols.some((c) => c.name === "is_admin")) {
+    db.transaction(() => {
+      db.exec("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0");
+      const mark = db.query("UPDATE users SET is_admin = 1 WHERE username = ?");
+      for (const name of adminUsers) mark.run(name);
+    })();
+  }
   return db;
+}
+
+/** Grants or revokes admin rights; false when the account does not exist. */
+export function setAdmin(db: Database, username: string, on: boolean): boolean {
+  return db.query("UPDATE users SET is_admin = ? WHERE username = ?").run(on ? 1 : 0, username).changes > 0;
 }

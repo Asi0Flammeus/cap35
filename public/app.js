@@ -89,7 +89,14 @@
     const d = await r.json();
     let changed = false;
     if (d.state && typeof d.state === 'object' && !st.seq && !st.exams.length && !Object.keys(st.flags).length) {
-      ['seq', 'q', 'ch', 'flags', 'set', 'days', 'reset'].forEach((k) => { if (d.state[k] != null) st[k] = d.state[k]; });
+      ['seq', 'q', 'flags', 'days', 'reset'].forEach((k) => { if (d.state[k] != null) st[k] = d.state[k]; });
+      // Rendered into HTML: integers only.
+      const s = d.state.set, c = d.state.ch;
+      if (s && typeof s === 'object' && Number.isInteger(s.timer)) st.set = Object.assign({}, st.set, { timer: s.timer });
+      if (c && typeof c === 'object' && !Array.isArray(c)) {
+        st.ch = {};
+        for (const [id, n] of Object.entries(c)) if (Number.isInteger(n)) st.ch[id] = n;
+      }
       changed = true;
     }
     const have = new Set(st.exams.map((e) => e.cid));
@@ -219,7 +226,7 @@
     }
     const exam = st.cur
       ? '<button type="button" class="cta" data-act="resume">Reprendre l\'examen, question ' + (st.cur.i + 1) + ' sur 40</button><button type="button" class="link" data-act="abandon">Abandonner cet examen</button>'
-      : '<button type="button" class="cta" data-act="exam">Lancer un examen blanc</button><p class="sub">40 questions, ' + st.set.timer + ' secondes par question, correction à la fin.</p>';
+      : '<button type="button" class="cta" data-act="exam">Lancer un examen blanc</button><p class="sub">40 questions, ' + h(st.set.timer) + ' secondes par question, correction à la fin.</p>';
     const tip = w
       ? '<div class="note note-b"><h3>Le plus rentable à travailler</h3><p>Thème ' + w.t.code + ', ' + h(w.t.label.toLowerCase()) + ' : ' + Math.round(w.s.rate * 100) + ' % de réussite, et ' + pl(w.t.per_exam, 'question', 'questions') + ' sur 40 à l\'examen.</p>' +
         '<button type="button" class="btn" data-act="theme" data-code="' + w.t.code + '">Faire ' + SESSION + ' questions du thème ' + w.t.code + '</button></div>'
@@ -240,7 +247,7 @@
     return questionHTML(q, {
       dark: true, timer: true,
       left: 'Question <b>' + (cur.i + 1) + '</b> / ' + cur.ids.length,
-      right: '<span class="qz-time"><b id="tsec">' + st.set.timer + '</b> s</span><button type="button" class="qz-x" data-act="go" data-view="home">Quitter</button>'
+      right: '<span class="qz-time"><b id="tsec">' + h(st.set.timer) + '</b> s</span><button type="button" class="qz-x" data-act="go" data-view="home">Quitter</button>'
     });
   };
 
@@ -291,7 +298,7 @@
     const list = ids.map((id) => {
       const q = bank.byId[id];
       return '<li><i class="sq">' + q.th + '</i><div><b>' + h(q.notion.charAt(0).toUpperCase() + q.notion.slice(1)) + '</b><small>' + h(q.sub) + '</small></div>' +
-        '<span class="dots" role="img" aria-label="' + st.ch[id] + ' bonne réponse sur ' + EXIT + '">' + Array.from({ length: EXIT }, (_, i) => '<i' + (i < st.ch[id] ? ' class="f"' : '') + '></i>').join('') + '</span></li>';
+        '<span class="dots" role="img" aria-label="' + h(st.ch[id]) + ' bonne réponse sur ' + EXIT + '">' + Array.from({ length: EXIT }, (_, i) => '<i' + (i < st.ch[id] ? ' class="f"' : '') + '></i>').join('') + '</span></li>';
     }).join('');
     return '<header class="ch-head"><svg viewBox="0 0 64 58" aria-hidden="true"><use href="#sg-travaux"/></svg><div><h1>' + (ids.length ? pl(ids.length, 'question', 'questions') : 'Chantier vide') + '</h1>' +
       '<p>' + (ids.length ? 'en chantier. ' + EXIT + ' bonnes réponses de suite et une question en sort.' : 'Chaque question ratée arrive ici, et en sort après ' + EXIT + ' bonnes réponses de suite.') + '</p></div></header>' +

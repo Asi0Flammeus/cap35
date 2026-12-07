@@ -5,7 +5,7 @@ import { json, redirect } from "./http";
 import { esc, html, htmlPage, messagePage } from "./html";
 
 // Everything under /admin and /api/admin. Authorisation is decided here on
-// every request, from the session cookie (ADMIN_USERS) or, for the two
+// every request, from the session cookie (users.is_admin) or, for the two
 // annotation export routes only, a bearer token (ANNOTATIONS_TOKEN).
 
 type Deps = {
@@ -83,8 +83,8 @@ export function adminRoutes(d: Deps) {
       "SELECT qid, COUNT(*) AS n, SUM(1 - ok) AS wrong FROM (SELECT qid, ok FROM exam_items UNION ALL SELECT qid, ok FROM answers) GROUP BY qid HAVING n >= 3 ORDER BY CAST(SUM(1 - ok) AS REAL) / COUNT(*) DESC, n DESC LIMIT 25",
     ),
     openNotes: db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM annotations WHERE status = 'open' AND deleted_at IS NULL"),
-    user: db.query<{ id: number; username: string; created_at: number; last_seen_at: number }, [string]>(
-      "SELECT id, username, created_at, last_seen_at FROM users WHERE username = ?",
+    user: db.query<{ id: number; username: string; created_at: number; last_seen_at: number; is_admin: number }, [string]>(
+      "SELECT id, username, created_at, last_seen_at, is_admin FROM users WHERE username = ?",
     ),
     userExams: db.query<{ id: number; started_at: number; ended_at: number; score: number; total: number; timer: number }, [number]>(
       "SELECT id, started_at, ended_at, score, total, timer FROM exams WHERE user_id = ? ORDER BY ended_at",
@@ -201,7 +201,7 @@ ${hard ? `<div class="adm-scroll"><table><thead><tr><th>Question</th><th>Thème<
     return page(
       u.username,
       "home",
-      `<p class="sub">Créé le ${esc(when(u.created_at))}. Dernière visite le ${esc(when(u.last_seen_at))}.${d.cfg.adminUsers.has(u.username) ? " Administrateur." : ""}</p>
+      `<p class="sub">Créé le ${esc(when(u.created_at))}. Dernière visite le ${esc(when(u.last_seen_at))}.${u.is_admin ? " Administrateur." : ""}</p>
 <h2>Examens blancs (${exams.length})</h2>
 ${exams.length ? chart(exams.map((e) => e.score), 640, 180, true) + `<div class="adm-scroll"><table><thead><tr><th>Fin</th><th>Score</th><th>Durée</th><th>Minuterie</th></tr></thead><tbody>${list}</tbody></table></div>` : '<p class="sub">Aucun examen.</p>'}
 <h2>Entraînement</h2><p>${esc(trainLine)}</p>
@@ -251,6 +251,7 @@ ${exams.length ? chart(exams.map((e) => e.score), 640, 180, true) + `<div class=
     const u = q.user.get(name);
     if (!u) return page("Compte introuvable", "home", '<p class="sub">Ce compte n\'existe pas.</p>', 404);
     if (u.id === me.id) return page("Suppression refusée", "home", '<p class="sub">Tu ne peux pas supprimer ton propre compte depuis cette page.</p>', 400);
+    if (u.is_admin) return page("Suppression refusée", "home", '<p class="sub">Un compte administrateur ne se supprime pas depuis cette page.</p>', 403);
     q.dropUser.run(u.id);
     return redirect("/admin");
   }

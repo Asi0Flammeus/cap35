@@ -107,11 +107,34 @@ export class Limiter {
   }
 }
 
-/** Client address: Cloudflare's header first (awp sits behind Cloudflare), then the proxy chain. */
+/**
+ * Rate-limit key of an address: IPv4 as is, IPv6 collapsed to its /64 (one
+ * subscriber usually holds a whole /64, so per-address keys would hand out a
+ * fresh budget per address). IPv4-mapped IPv6 (::ffff:a.b.c.d) counts as IPv4.
+ */
+export function ipKey(raw: string): string {
+  const ip = raw.trim().replace(/^\[|\]$/g, "").replace(/%.*$/, "").toLowerCase();
+  if (!ip.includes(":")) return ip || "unknown";
+  const mapped = /^(?:0*:)*:?ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
+  if (mapped) return mapped[1]!;
+  const [head = "", tail] = ip.split("::", 2) as [string, string | undefined];
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  const prefix = groups.slice(0, 4).map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? g.replace(/^0+(?=.)/, "") : "?"));
+  while (prefix.length < 4) prefix.push("0");
+  return prefix.join(":") + "::/64";
+}
+
+/**
+ * Rate-limit key of the client: Cloudflare's header first (awp sits behind
+ * Cloudflare, and Caddy rewrites that header to the address it verified), then
+ * the proxy chain, then the socket peer. Used only as a limiter key.
+ */
 export function clientIp(req: Request, fallback?: string): string {
   const cf = req.headers.get("cf-connecting-ip");
-  if (cf) return cf.trim().slice(0, 64);
+  if (cf) return ipKey(cf.slice(0, 64));
   const xff = req.headers.get("x-forwarded-for");
-  if (xff) return xff.split(",")[0]!.trim().slice(0, 64);
-  return fallback ?? "unknown";
+  if (xff) return ipKey(xff.split(",")[0]!.slice(0, 64));
+  return fallback ? ipKey(fallback) : "unknown";
 }

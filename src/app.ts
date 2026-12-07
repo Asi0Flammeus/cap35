@@ -14,6 +14,11 @@ export type Config = {
   adminDir: string;
   /** Exact origin the browser sends on our own POSTs, e.g. https://cap35.alysis.cat */
   origin: string;
+  /**
+   * ADMIN_USERS: names public signup refuses, so nobody can register an admin's
+   * name. Admin rights themselves live in users.is_admin (granted by src/cli.ts);
+   * this list only seeds that column once, when an older database is migrated.
+   */
   adminUsers: Set<string>;
   /** Bearer token for GET /api/admin/annotations (disabled when shorter than 32 characters). */
   annotationsToken?: string;
@@ -73,6 +78,11 @@ export function normUsername(v: unknown): string {
   return typeof v === "string" ? v.normalize("NFC").trim().toLowerCase() : "";
 }
 
+/** ADMIN_USERS: comma-separated names, normalised like usernames. */
+export function parseAdminUsers(v: string | undefined): Set<string> {
+  return new Set((v ?? "").split(",").map(normUsername).filter(Boolean));
+}
+
 /** Only our own paths: no scheme, no host, no "//". */
 function safeNext(v: unknown): string {
   return typeof v === "string" && /^\/(admin(\/[A-Za-z0-9/_.-]*)?)?$/.test(v) ? v : "/";
@@ -95,7 +105,7 @@ const isInt = (v: unknown, lo: number, hi: number): v is number => Number.isInte
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export async function createApp(cfg: Config): Promise<App> {
-  const db: Database = openDb(cfg.dbPath);
+  const db: Database = openDb(cfg.dbPath, cfg.adminUsers);
   const bank: Bank = await loadBank(join(cfg.publicDir, "bank.json"));
   const files = await indexFiles(cfg.publicDir);
   const adminFiles = await indexFiles(cfg.adminDir);
@@ -103,18 +113,24 @@ export async function createApp(cfg: Config): Promise<App> {
   const dummyHash = await hashPassword(randomToken());
   const bearerOn = !!cfg.annotationsToken && cfg.annotationsToken.length >= 32;
 
+  // Every IP key is already collapsed to its /64 for IPv6 (clientIp).
   const limits = {
     loginIp: new Limiter(30, 15 * 60_000),
-    loginUser: new Limiter(8, 15 * 60_000),
+    // Strict failure counter per (account, client): a stranger elsewhere cannot lock the owner out.
+    loginUserIp: new Limiter(8, 15 * 60_000),
+    // Wide failure cap per account across all clients, against distributed guessing.
+    loginUser: new Limiter(100, 60 * 60_000),
     signupIp: new Limiter(20, 60 * 60_000),
+    // Accounts created per day, all clients together (the audience is a handful of people).
+    signupAll: new Limiter(30, 24 * 60 * 60_000),
     sync: new Limiter(600, 60 * 60_000),
     bearerFail: new Limiter(20, 15 * 60_000),
   };
   const pruner = setInterval(() => Object.values(limits).forEach((l) => l.prune()), 10 * 60_000);
 
   const st = {
-    session: db.query<{ user_id: number; last_seen_at: number; username: string }, [string]>(
-      "SELECT s.user_id, s.last_seen_at, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+    session: db.query<{ user_id: number; last_seen_at: number; username: string; is_admin: number }, [string]>(
+      "SELECT s.user_id, s.last_seen_at, u.username, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
     ),
     touchSession: db.query("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?"),
     touchUser: db.query("UPDATE users SET last_seen_at = ? WHERE id = ?"),
@@ -163,7 +179,7 @@ export async function createApp(cfg: Config): Promise<App> {
       st.touchSession.run(now, hash);
       st.touchUser.run(now, row.user_id);
     }
-    return { id: row.user_id, username: row.username, admin: cfg.adminUsers.has(row.username), token };
+    return { id: row.user_id, username: row.username, admin: row.is_admin === 1, token };
   }
 
   /** New random token on every login or signup; the browser's previous one is revoked. */
@@ -220,12 +236,15 @@ export async function createApp(cfg: Config): Promise<App> {
   async function signup(req: Request, ip: string) {
     if (!sameOrigin(req)) return messagePage("Requête refusée", "Ce formulaire doit être envoyé depuis Cap 35.", 403);
     if (!limits.signupIp.take(ip)) return html(signupPage({ error: "Trop de comptes créés depuis cette connexion. Réessaie dans une heure." }), 429);
+    if (limits.signupAll.blocked("all")) return html(signupPage({ error: "Trop de comptes créés aujourd'hui. Réessaie demain." }), 429);
     const form = await readForm(req);
     if (!form) return html(signupPage({ error: "Formulaire illisible, réessaie." }), 400);
     const username = normUsername(form.get("username"));
     const password = String(form.get("password") ?? "");
     const again = (error: string, status = 400) => html(signupPage({ error, username: username.slice(0, 24) }), status);
     if (!USERNAME_RE.test(username)) return again("Nom d'utilisateur : 3 à 24 caractères, lettres, chiffres, point, tiret ou tiret bas.");
+    // Admin names are never open to signup, whether or not the account exists yet.
+    if (cfg.adminUsers.has(username)) return again("Ce nom d'utilisateur est réservé.", 403);
     const len = [...password].length;
     if (len < 10) return again("Mot de passe trop court : 10 caractères minimum.");
     if (len > 256) return again("Mot de passe trop long : 256 caractères maximum.");
@@ -239,6 +258,7 @@ export async function createApp(cfg: Config): Promise<App> {
     } catch {
       return again("Ce nom d'utilisateur est déjà pris.", 409);
     }
+    limits.signupAll.take("all");
     return redirect("/", { "Set-Cookie": sessionCookie(openSession(req, id)) });
   }
 
@@ -251,14 +271,18 @@ export async function createApp(cfg: Config): Promise<App> {
     const next = safeNext(form.get("suite"));
     const shown = username.slice(0, 24);
     if (!limits.loginIp.take(ip)) return html(loginPage({ error: "Trop d'essais depuis cette connexion. Réessaie dans 15 minutes.", username: shown, next }), 429);
-    if (limits.loginUser.blocked(username)) return html(loginPage({ error: "Trop d'essais pour ce compte. Réessaie dans 15 minutes.", username: shown, next }), 429);
+    const pair = `${username}\n${ip}`;
+    if (limits.loginUserIp.blocked(pair) || limits.loginUser.blocked(username)) {
+      return html(loginPage({ error: "Trop d'essais pour ce compte. Réessaie plus tard.", username: shown, next }), 429);
+    }
     const row = USERNAME_RE.test(username) ? st.userByName.get(username) : null;
     const good = (await verifyPassword(password, row?.pass_hash ?? dummyHash)) && !!row;
     if (!good || !row) {
+      limits.loginUserIp.take(pair);
       limits.loginUser.take(username);
       return html(loginPage({ error: "Nom d'utilisateur ou mot de passe incorrect.", username: shown, next }), 401);
     }
-    limits.loginUser.clear(username);
+    limits.loginUserIp.clear(pair);
     return redirect(next, { "Set-Cookie": sessionCookie(openSession(req, row.id)) });
   }
 

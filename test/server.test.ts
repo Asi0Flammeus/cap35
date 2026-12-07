@@ -3,7 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp, COOKIE, type App } from "../src/app";
-import { sha256 } from "../src/security";
+import { adminCommand } from "../src/cli";
+import { openDb, setAdmin } from "../src/db";
+import { ipKey, sha256 } from "../src/security";
+import { Database } from "bun:sqlite";
 
 const ORIGIN = "https://cap35.test";
 /** Sample password used by the test accounts (not a secret). */
@@ -106,11 +109,27 @@ describe("comptes", () => {
     expect(s.status).toBe(403);
   });
 
-  test("limite par nom d'utilisateur : 429 après 8 échecs", async () => {
+  test("échecs par compte et par client : 8 échecs bloquent ce client seulement", async () => {
     await signup("cible");
-    for (let i = 0; i < 8; i++) expect((await post("/connexion", { username: "cible", password: "pas le bon mot" })).status).toBe(401);
-    expect((await post("/connexion", { username: "cible", password: "correct horse battery" })).status).toBe(429);
+    const a = "198.51.100.7";
+    for (let i = 0; i < 8; i++) expect((await post("/connexion", { username: "cible", password: "pas le bon mot" }, {}, a)).status).toBe(401);
+    expect((await post("/connexion", { username: "cible", password: PW }, {}, a)).status).toBe(429);
+    // The owner, from another connection, still gets in.
+    expect((await post("/connexion", { username: "cible", password: PW }, {}, "203.0.113.50")).status).toBe(303);
   });
+
+  test("échecs par compte et par client : une même /64 IPv6 compte comme un seul client", async () => {
+    await signup("cible6");
+    for (let i = 1; i <= 8; i++) expect((await post("/connexion", { username: "cible6", password: "pas le bon mot" }, {}, `2001:db8:5:5::${i}`)).status).toBe(401);
+    expect((await post("/connexion", { username: "cible6", password: PW }, {}, "2001:db8:5:5:ffff:1:2:3")).status).toBe(429);
+    expect((await post("/connexion", { username: "cible6", password: PW }, {}, "2001:db8:5:6::1")).status).toBe(303);
+  });
+
+  test("plafond global par compte : 100 échecs par heure, tous clients confondus", async () => {
+    await signup("victime");
+    for (let i = 0; i < 100; i++) expect((await post("/connexion", { username: "victime", password: "pas le bon mot" })).status).toBe(401);
+    expect((await post("/connexion", { username: "victime", password: PW })).status).toBe(429);
+  }, 60_000);
 });
 
 describe("résultats", () => {
@@ -149,8 +168,10 @@ describe("administration", () => {
     expect(r.headers.get("location")).toBe("/connexion?suite=%2Fadmin");
     const eleve = await signup("eleve");
     expect((await call("/admin", { headers: auth(eleve) })).status).toBe(403);
-    const chef = await signup("chef");
-    const ok = await call("/admin", { headers: auth(chef) });
+    const patron = await signup("patron");
+    expect((await call("/admin", { headers: auth(patron) })).status).toBe(403);
+    expect((await adminCommand(app.db, ["admin", "patron"])).code).toBe(0);
+    const ok = await call("/admin", { headers: auth(patron) });
     expect(ok.status).toBe(200);
     expect(await ok.text()).toContain("eleve");
   });
@@ -161,14 +182,14 @@ describe("administration", () => {
       expect((await call(f)).status).toBe(401);
       expect((await call(f, { headers: auth(eleve) })).status).toBe(403);
     }
-    const chef = cookieOf(await post("/connexion", { username: "chef", password: "correct horse battery" }));
+    const chef = cookieOf(await post("/connexion", { username: "patron", password: "correct horse battery" }));
     const r = await call("/admin/annot.js", { headers: auth(chef) });
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("private, no-store");
   });
 
   test("remarques : création par l'admin, 403 pour un élève, export par jeton", async () => {
-    const chef = cookieOf(await post("/connexion", { username: "chef", password: "correct horse battery" }));
+    const chef = cookieOf(await post("/connexion", { username: "patron", password: "correct horse battery" }));
     const eleve = await signup("eleve3");
     const note = { page: "/infos", selector: "main > section", hint: "section", elementText: "Ton compte", elementTag: "section", rect: { x: 1, y: 2, w: 3, h: 4 }, viewport: { w: 390, h: 844, device: "mobile", pointer: "coarse" }, comment: "Texte à revoir" };
     const json = (c: string) => auth(c, { "Content-Type": "application/json", Origin: ORIGIN });
@@ -182,6 +203,103 @@ describe("administration", () => {
     const body = await ex.json();
     expect(body.annotations.map((a: { comment: string }) => a.comment)).toContain("Texte à revoir");
   });
+});
+
+describe("droits d'administration", () => {
+  const nUsers = (name: string) => app.db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM users WHERE username = ?").get(name)!.n;
+  const meAdmin = async (c: string): Promise<boolean> => (await (await call("/api/me", { headers: auth(c) })).json()).user.admin;
+
+  test("l'inscription refuse un nom de ADMIN_USERS, sans créer de compte, que le compte existe ou non", async () => {
+    const r = await post("/inscription", { username: "Chef", password: PW });
+    expect(r.status).toBe(403);
+    expect(r.headers.get("set-cookie")).toBeNull();
+    expect(nUsers("chef")).toBe(0);
+    const made = await adminCommand(app.db, ["admin", "chef"]);
+    expect(made.code).toBe(0);
+    const pw = /: (\S+)$/.exec(made.out)![1]!;
+    expect((await post("/inscription", { username: "chef", password: PW })).status).toBe(403);
+    expect(nUsers("chef")).toBe(1);
+    const c = cookieOf(await post("/connexion", { username: "chef", password: pw }));
+    expect(await meAdmin(c)).toBe(true);
+  });
+
+  test("un compte créé par l'inscription n'est jamais admin ; la CLI donne et retire le droit", async () => {
+    const c = await signup("simple");
+    expect(await meAdmin(c)).toBe(false);
+    expect((await adminCommand(app.db, ["admin", "simple"])).code).toBe(0);
+    expect(await meAdmin(c)).toBe(true);
+    expect((await adminCommand(app.db, ["unadmin", "simple"])).code).toBe(0);
+    expect(await meAdmin(c)).toBe(false);
+    expect((await adminCommand(app.db, ["unadmin", "personne"])).code).toBe(1);
+  });
+
+  test("un admin ne peut pas supprimer un autre admin, seulement un élève", async () => {
+    const patron = cookieOf(await post("/connexion", { username: "patron", password: PW }));
+    const del = (name: string) => post(`/admin/u/${name}/supprimer`, { confirmer: "oui" }, auth(patron));
+    expect((await del("chef")).status).toBe(403);
+    expect(nUsers("chef")).toBe(1);
+    await signup("jetable");
+    expect((await del("jetable")).status).toBe(303);
+    expect(nUsers("jetable")).toBe(0);
+  });
+
+  test("migration : la colonne is_admin reprend une seule fois les comptes de ADMIN_USERS", () => {
+    const path = join(dir, "old.db");
+    const old = new Database(path, { create: true });
+    old.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, pass_hash TEXT NOT NULL, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL)");
+    old.exec("INSERT INTO users (username, pass_hash, created_at, last_seen_at) VALUES ('william', 'h', 1, 1), ('eve', 'h', 1, 1)");
+    old.close();
+    const flags = (db: Database) => Object.fromEntries(db.query<{ username: string; is_admin: number }, []>("SELECT username, is_admin FROM users").all().map((r) => [r.username, r.is_admin]));
+    let db = openDb(path, ["william"]);
+    expect(flags(db)).toEqual({ william: 1, eve: 0 });
+    setAdmin(db, "william", false);
+    db.close();
+    db = openDb(path, ["william", "eve"]);
+    expect(flags(db)).toEqual({ william: 0, eve: 0 });
+    db.close();
+  });
+});
+
+describe("limites par adresse", () => {
+  test("IPv6 ramenée à sa /64, IPv4 telle quelle", () => {
+    expect(ipKey("2001:db8:1:2:aaaa::1")).toBe("2001:db8:1:2::/64");
+    expect(ipKey("2001:0DB8:0001:0002:ffff:1:2:3")).toBe("2001:db8:1:2::/64");
+    expect(ipKey("2001:db8::")).toBe("2001:db8:0:0::/64");
+    expect(ipKey("::1")).toBe("0:0:0:0::/64");
+    expect(ipKey("2001:db8:1:3::1")).not.toBe(ipKey("2001:db8:1:2::1"));
+    expect(ipKey("::ffff:203.0.113.9")).toBe("203.0.113.9");
+    expect(ipKey(" 203.0.113.9 ")).toBe("203.0.113.9");
+  });
+
+  test("inscriptions : 20 par heure pour toute une /64", async () => {
+    // Invalid names: counted by the per-client limit, no account created.
+    for (let i = 1; i <= 20; i++) expect((await post("/inscription", { username: "x", password: PW }, {}, `2001:db8:77:1::${i.toString(16)}`)).status).toBe(400);
+    expect((await post("/inscription", { username: "x", password: PW }, {}, "2001:db8:77:1:9:9:9:9")).status).toBe(429);
+    expect((await post("/inscription", { username: "x", password: PW }, {}, "2001:db8:77:2::1")).status).toBe(400);
+  });
+
+  test("inscriptions : 30 comptes par jour au total ; les refus ne comptent pas", async () => {
+    const d2 = mkdtempSync(join(tmpdir(), "cap35-cap-"));
+    const app2 = await createApp({ dbPath: join(d2, "g.db"), publicDir: join(root, "public"), adminDir: join(root, "admin"), origin: ORIGIN, adminUsers: new Set() });
+    let n = 0;
+    const up = (username: string) =>
+      app2.fetch(
+        new Request(ORIGIN + "/inscription", {
+          method: "POST",
+          body: form({ username, password: PW }),
+          headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: ORIGIN, "cf-connecting-ip": `192.0.2.${++n}` },
+        }),
+      );
+    try {
+      for (let i = 0; i < 5; i++) expect((await up("x")).status).toBe(400);
+      for (let i = 0; i < 30; i++) expect((await up(`eleve${i}`)).status).toBe(303);
+      expect((await up("eleve30")).status).toBe(429);
+      expect(app2.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM users").get()!.n).toBe(30);
+    } finally {
+      app2.close();
+      rmSync(d2, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 describe("serveur", () => {
