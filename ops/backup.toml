@@ -1,0 +1,7 @@
+# ops/backup.toml: what this site keeps in production. Read nightly by awp-site-snapshot
+# (centaur-infra deploy/awp/site-backup). Paths are INSIDE the container; the runner maps them to the host.
+# Site: cap35
+version = 1
+# Accounts database.
+[[data]]
+path = "/data"
